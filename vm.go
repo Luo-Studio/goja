@@ -2754,8 +2754,8 @@ type newObjectHint uint32
 type plainObject struct {
 	obj     Object
 	base    baseObject
-	propBuf [8]unistring.String
-	valBuf  [8]Value
+	propBuf [12]unistring.String
+	valBuf  [12]Value
 }
 
 func (n newObjectHint) exec(vm *vm) {

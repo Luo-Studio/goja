@@ -3369,6 +3369,30 @@ func BenchmarkArrayMap(b *testing.B) {
 	}
 }
 
+func BenchmarkArrayMapWide(b *testing.B) {
+	vm := New()
+	vm.RunString(`
+		var data = [];
+		for (var i = 0; i < 100; i++) {
+			data.push({ id: i, name: "item" + i, value: i * 10, status: "pending",
+				category: "A", priority: i % 5, tags: "tag" + i, owner: "user" + i,
+				created: i * 1000, updated: i * 2000, version: 1, active: true });
+		}
+		function transform(arr) {
+			return arr.map(function(item) {
+				return { id: item.id, name: item.name, value: item.value + 1, status: "done",
+					category: item.category, priority: item.priority + 1, tags: item.tags, owner: item.owner,
+					created: item.created, updated: item.updated, version: item.version + 1, active: !item.active };
+			});
+		}
+	`)
+	prg := MustCompile("test.js", "transform(data)", true)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.RunProgram(prg)
+	}
+}
+
 func BenchmarkArrayMapLarge(b *testing.B) {
 	vm := New()
 	vm.RunString(`
