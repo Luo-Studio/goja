@@ -2755,6 +2755,7 @@ type plainObject struct {
 	obj     Object
 	base    baseObject
 	propBuf [8]unistring.String
+	valBuf  [8]Value
 }
 
 func (n newObjectHint) exec(vm *vm) {
@@ -2766,10 +2767,13 @@ func (n newObjectHint) exec(vm *vm) {
 	combined.base.extensible = true
 	combined.base.prototype = vm.r.global.ObjectPrototype
 	combined.obj.self = &combined.base
-	combined.base.values = make(map[unistring.String]Value, hint)
 	if hint <= len(combined.propBuf) {
+		// Use flat storage: parallel arrays instead of map for small objects.
+		// propNames and flatValues are backed by embedded buffers in plainObject.
 		combined.base.propNames = combined.propBuf[:0]
+		combined.base.flatValues = combined.valBuf[:0]
 	} else {
+		combined.base.values = make(map[unistring.String]Value, hint)
 		combined.base.propNames = make([]unistring.String, 0, hint)
 	}
 	vm.push(&combined.obj)
