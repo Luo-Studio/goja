@@ -382,6 +382,13 @@ type vm struct {
 
 	stashAllocs int
 
+	// Batch allocator for plainObject structs to reduce per-object allocation
+	// overhead in hot loops like array.map. Objects are allocated in batches
+	// and handed out sequentially. The batch stays alive as long as any
+	// object in it is referenced.
+	plainObjectBatch []plainObject
+	plainObjectIdx   int
+
 	interrupted   uint32
 	interruptVal  interface{}
 	interruptLock sync.Mutex
@@ -2758,9 +2765,19 @@ type plainObject struct {
 	valBuf  [12]Value
 }
 
+func (vm *vm) allocPlainObject() *plainObject {
+	if vm.plainObjectIdx >= len(vm.plainObjectBatch) {
+		vm.plainObjectBatch = make([]plainObject, 64)
+		vm.plainObjectIdx = 0
+	}
+	obj := &vm.plainObjectBatch[vm.plainObjectIdx]
+	vm.plainObjectIdx++
+	return obj
+}
+
 func (n newObjectHint) exec(vm *vm) {
 	hint := int(n)
-	combined := &plainObject{}
+	combined := vm.allocPlainObject()
 	combined.obj.runtime = vm.r
 	combined.base.class = classObject
 	combined.base.val = &combined.obj
