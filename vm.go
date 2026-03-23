@@ -2746,21 +2746,33 @@ func (_newObject) exec(vm *vm) {
 
 // newObjectHint creates a new object with pre-allocated capacity for the expected number of properties.
 // This avoids repeated map and slice growth when building object literals.
+// It also combines the Object and baseObject into a single allocation.
 type newObjectHint uint32
+
+// plainObject combines Object, baseObject, and a small propNames buffer into
+// a single allocation to reduce GC pressure for plain object literals.
+type plainObject struct {
+	obj     Object
+	base    baseObject
+	propBuf [8]unistring.String
+}
 
 func (n newObjectHint) exec(vm *vm) {
 	hint := int(n)
-	v := &Object{runtime: vm.r}
-	o := &baseObject{
-		class:      classObject,
-		val:        v,
-		extensible: true,
-		prototype:  vm.r.global.ObjectPrototype,
+	combined := &plainObject{}
+	combined.obj.runtime = vm.r
+	combined.base.class = classObject
+	combined.base.val = &combined.obj
+	combined.base.extensible = true
+	combined.base.prototype = vm.r.global.ObjectPrototype
+	combined.obj.self = &combined.base
+	combined.base.values = make(map[unistring.String]Value, hint)
+	if hint <= len(combined.propBuf) {
+		combined.base.propNames = combined.propBuf[:0]
+	} else {
+		combined.base.propNames = make([]unistring.String, 0, hint)
 	}
-	v.self = o
-	o.values = make(map[unistring.String]Value, hint)
-	o.propNames = make([]unistring.String, 0, hint)
-	vm.push(v)
+	vm.push(&combined.obj)
 	vm.pc++
 }
 
