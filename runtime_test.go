@@ -3266,3 +3266,125 @@ func BenchmarkNew(b *testing.B) {
 		New()
 	}
 }
+
+// Platform-oriented benchmarks: simulate Go↔JS interaction patterns
+// similar to the Luo platform executor.
+
+func BenchmarkPromiseCreation(b *testing.B) {
+	vm := New()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.NewPromise()
+	}
+}
+
+func BenchmarkGoFuncCallWithArgs(b *testing.B) {
+	vm := New()
+	var result int
+	vm.Set("add", func(a, b int) int {
+		result = a + b
+		return result
+	})
+	prg := MustCompile("test.js", "add(3, 4)", true)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.RunProgram(prg)
+	}
+	_ = result
+}
+
+func BenchmarkPropertyChain(b *testing.B) {
+	vm := New()
+	vm.RunString(`
+		var obj = { a: { b: { c: { d: { e: 42 } } } } };
+	`)
+	prg := MustCompile("test.js", "obj.a.b.c.d.e", true)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.RunProgram(prg)
+	}
+}
+
+func BenchmarkToValueInt(b *testing.B) {
+	vm := New()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.ToValue(42)
+	}
+}
+
+func BenchmarkToValueString(b *testing.B) {
+	vm := New()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.ToValue("hello")
+	}
+}
+
+func BenchmarkToValueStringLong(b *testing.B) {
+	vm := New()
+	s := "this is a longer string that simulates typical data values in API responses"
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.ToValue(s)
+	}
+}
+
+func BenchmarkExport(b *testing.B) {
+	vm := New()
+	val := vm.ToValue(42)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		val.Export()
+	}
+}
+
+func BenchmarkSetGet(b *testing.B) {
+	vm := New()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.Set("x", 42)
+		vm.Get("x")
+	}
+}
+
+func BenchmarkArrayMap(b *testing.B) {
+	vm := New()
+	// Create an array of objects, then map over them to create mutated copies
+	vm.RunString(`
+		var data = [];
+		for (var i = 0; i < 100; i++) {
+			data.push({ id: i, name: "item" + i, value: i * 10, active: i % 2 === 0 });
+		}
+		function transform(arr) {
+			return arr.map(function(item) {
+				return { id: item.id, name: item.name.toUpperCase(), value: item.value * 2, active: !item.active };
+			});
+		}
+	`)
+	prg := MustCompile("test.js", "transform(data)", true)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.RunProgram(prg)
+	}
+}
+
+func BenchmarkArrayMapLarge(b *testing.B) {
+	vm := New()
+	vm.RunString(`
+		var data = [];
+		for (var i = 0; i < 1000; i++) {
+			data.push({ id: i, name: "item" + i, value: i * 10, status: "pending" });
+		}
+		function transform(arr) {
+			return arr.map(function(item) {
+				return { id: item.id, name: item.name, value: item.value + 1, status: "done" };
+			});
+		}
+	`)
+	prg := MustCompile("test.js", "transform(data)", true)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		vm.RunProgram(prg)
+	}
+}

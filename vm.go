@@ -19,6 +19,12 @@ const (
 	tryPanicMarker = -2
 )
 
+// Pre-allocated big.Int constants to avoid repeated allocations in hot paths.
+var (
+	bigInt0 = big.NewInt(0)
+	bigInt1 = big.NewInt(1)
+)
+
 type valueStack []Value
 
 type stash struct {
@@ -390,7 +396,7 @@ type instruction interface {
 }
 
 func intToValue(i int64) Value {
-	if idx := 256 + i; idx >= 0 && idx < 256 {
+	if idx := 256 + i; idx >= 0 && idx < 65536 {
 		return intCache[idx]
 	}
 	if i >= -maxInt && i <= maxInt {
@@ -603,6 +609,13 @@ func (vm *vm) init() {
 	vm.sb = -1
 	vm.stash = &vm.r.global.stash
 	vm.maxCallStackSize = math.MaxInt32
+	if vm.callStack == nil {
+		vm.stack = make(valueStack, 0, 64)
+		vm.callStack = make([]context, 0, 16)
+		vm.tryStack = make([]tryFrame, 0, 4)
+		vm.refStack = make([]ref, 0, 8)
+		vm.iterStack = make([]iterStackItem, 0, 4)
+	}
 }
 
 func (vm *vm) halted() bool {
@@ -1413,7 +1426,7 @@ func (_exp) exec(vm *vm) {
 	var result Value
 	if x, ok := x.(*valueBigInt); ok {
 		if y, ok := y.(*valueBigInt); ok {
-			if (*big.Int)(y).Cmp(big.NewInt(0)) < 0 {
+			if (*big.Int)(y).Cmp(bigInt0) < 0 {
 				panic(vm.r.newError(vm.r.getRangeError(), "exponent must be positive"))
 			}
 			result = (*valueBigInt)(new(big.Int).Exp((*big.Int)(x), (*big.Int)(y), nil))
@@ -1445,13 +1458,13 @@ func (_div) exec(vm *vm) {
 
 	if left, ok := leftValue.(*valueBigInt); ok {
 		if right, ok := rightValue.(*valueBigInt); ok {
-			if (*big.Int)(right).Cmp(big.NewInt(0)) == 0 {
+			if (*big.Int)(right).Cmp(bigInt0) == 0 {
 				panic(vm.r.newError(vm.r.getRangeError(), "Division by zero"))
 			}
 			if (*big.Int)(left).CmpAbs((*big.Int)(right)) < 0 {
-				result = (*valueBigInt)(big.NewInt(0))
+				result = (*valueBigInt)(bigInt0)
 			} else {
-				i, _ := new(big.Int).QuoRem((*big.Int)(left), (*big.Int)(right), big.NewInt(0))
+				i, _ := new(big.Int).QuoRem((*big.Int)(left), (*big.Int)(right), new(big.Int))
 				result = (*valueBigInt)(i)
 			}
 			goto end
@@ -1546,9 +1559,9 @@ func (_mod) exec(vm *vm) {
 	case *valueBigInt:
 		if right, ok := right.(*valueBigInt); ok {
 			switch {
-			case (*big.Int)(right).Cmp(big.NewInt(0)) == 0:
+			case (*big.Int)(right).Cmp(bigInt0) == 0:
 				panic(vm.r.newError(vm.r.getRangeError(), "Division by zero"))
-			case (*big.Int)(left).Cmp(big.NewInt(0)) < 0:
+			case (*big.Int)(left).Cmp(bigInt0) < 0:
 				abs := new(big.Int).Abs((*big.Int)(left))
 				v := new(big.Int).Mod(abs, (*big.Int)(right))
 				result = (*valueBigInt)(v.Neg(v))
@@ -1615,7 +1628,7 @@ func (_inc) exec(vm *vm) {
 
 	switch n := v.(type) {
 	case *valueBigInt:
-		v = (*valueBigInt)(new(big.Int).Add((*big.Int)(n), big.NewInt(1)))
+		v = (*valueBigInt)(new(big.Int).Add((*big.Int)(n), bigInt1))
 	case valueInt:
 		v = intToValue(int64(n + 1))
 	default:
@@ -1635,7 +1648,7 @@ func (_dec) exec(vm *vm) {
 
 	switch n := v.(type) {
 	case *valueBigInt:
-		v = (*valueBigInt)(new(big.Int).Sub((*big.Int)(n), big.NewInt(1)))
+		v = (*valueBigInt)(new(big.Int).Sub((*big.Int)(n), bigInt1))
 	case valueInt:
 		v = intToValue(int64(n - 1))
 	default:
@@ -2728,6 +2741,26 @@ var newObject _newObject
 
 func (_newObject) exec(vm *vm) {
 	vm.push(vm.r.NewObject())
+	vm.pc++
+}
+
+// newObjectHint creates a new object with pre-allocated capacity for the expected number of properties.
+// This avoids repeated map and slice growth when building object literals.
+type newObjectHint uint32
+
+func (n newObjectHint) exec(vm *vm) {
+	hint := int(n)
+	v := &Object{runtime: vm.r}
+	o := &baseObject{
+		class:      classObject,
+		val:        v,
+		extensible: true,
+		prototype:  vm.r.global.ObjectPrototype,
+	}
+	v.self = o
+	o.values = make(map[unistring.String]Value, hint)
+	o.propNames = make([]unistring.String, 0, hint)
+	vm.push(v)
 	vm.pc++
 }
 
@@ -4525,7 +4558,8 @@ func cmp(px, py Value) Value {
 			ret = nx < ny
 			goto end
 		case *valueBigInt:
-			ret = big.NewInt(int64(nx)).Cmp((*big.Int)(ny)) < 0
+			var tmp big.Int
+			ret = tmp.SetInt64(int64(nx)).Cmp((*big.Int)(ny)) < 0
 			goto end
 		}
 	case valueFloat:
@@ -4549,7 +4583,8 @@ func cmp(px, py Value) Value {
 	case *valueBigInt:
 		switch ny := py.(type) {
 		case valueInt:
-			ret = (*big.Int)(nx).Cmp(big.NewInt(int64(ny))) < 0
+			var tmp big.Int
+			ret = (*big.Int)(nx).Cmp(tmp.SetInt64(int64(ny))) < 0
 			goto end
 		case valueFloat:
 			switch {

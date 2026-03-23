@@ -1811,7 +1811,7 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 	case Value:
 		return i
 	case string:
-		if len(i) <= 16 {
+		if len(i) <= 128 {
 			if u := unistring.Scan(i); u != nil {
 				return &importedString{s: i, u: u, scanned: true}
 			}
@@ -1986,46 +1986,67 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 }
 
 func (r *Runtime) wrapReflectFunc(value reflect.Value) func(FunctionCall) Value {
+	typ := value.Type()
+	nargs := typ.NumIn()
+	isVariadic := typ.IsVariadic()
+
+	// Pre-cache input types to avoid repeated typ.In() calls
+	inTypes := make([]reflect.Type, nargs)
+	for i := 0; i < nargs; i++ {
+		inTypes[i] = typ.In(i)
+	}
+
+	// Pre-cache zero values for missing arguments
+	zeroVals := make([]reflect.Value, nargs)
+	n := nargs
+	if isVariadic {
+		n--
+	}
+	for i := 0; i < n; i++ {
+		zeroVals[i] = reflect.Zero(inTypes[i])
+	}
+
 	return func(call FunctionCall) Value {
-		typ := value.Type()
-		nargs := typ.NumIn()
 		var in []reflect.Value
 
 		if l := len(call.Arguments); l < nargs {
 			// fill missing arguments with zero values
-			n := nargs
-			if typ.IsVariadic() {
-				n--
-			}
 			in = make([]reflect.Value, n)
 			for i := l; i < n; i++ {
-				in[i] = reflect.Zero(typ.In(i))
+				in[i] = zeroVals[i]
 			}
 		} else {
-			if l > nargs && !typ.IsVariadic() {
+			if l > nargs && !isVariadic {
 				l = nargs
 			}
-			in = make([]reflect.Value, l)
+			// Use stack-allocated array for small arg counts to avoid heap allocation
+			if l <= 8 {
+				var buf [8]reflect.Value
+				in = buf[:l]
+			} else {
+				in = make([]reflect.Value, l)
+			}
 		}
 
+		var ectx objectExportCtx
 		for i, a := range call.Arguments {
 			var t reflect.Type
 
-			n := i
-			if n >= nargs-1 && typ.IsVariadic() {
-				if n > nargs-1 {
-					n = nargs - 1
+			idx := i
+			if idx >= nargs-1 && isVariadic {
+				if idx > nargs-1 {
+					idx = nargs - 1
 				}
 
-				t = typ.In(n).Elem()
-			} else if n > nargs-1 { // ignore extra arguments
+				t = inTypes[idx].Elem()
+			} else if idx > nargs-1 { // ignore extra arguments
 				break
 			} else {
-				t = typ.In(n)
+				t = inTypes[idx]
 			}
 
 			v := reflect.New(t).Elem()
-			err := r.toReflectValue(a, v, &objectExportCtx{})
+			err := r.toReflectValue(a, v, &ectx)
 			if err != nil {
 				panic(r.NewTypeError("could not convert function call parameter %d: %v", i, err))
 			}
@@ -2845,7 +2866,12 @@ func (r *Runtime) leave() {
 		}
 	}
 	r.jobQueue = nil
-	r.vm.stack = nil
+	// Clear stack values to allow GC of referenced objects, but keep the
+	// backing array to avoid re-allocation on the next RunProgram call.
+	for i := range r.vm.stack {
+		r.vm.stack[i] = nil
+	}
+	r.vm.stack = r.vm.stack[:0]
 }
 
 // called when the top level function returns (i.e. control is passed outside the Runtime) but it was due to an interrupt

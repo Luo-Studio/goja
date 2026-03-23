@@ -742,7 +742,7 @@ func (r *Runtime) arrayproto_every(call FunctionCall) Value {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); val != nil {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
+			fc.Arguments[1] = intToValue(k)
 			if !callbackFn(fc).ToBoolean() {
 				return valueFalse
 			}
@@ -763,7 +763,7 @@ func (r *Runtime) arrayproto_some(call FunctionCall) Value {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); val != nil {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
+			fc.Arguments[1] = intToValue(k)
 			if callbackFn(fc).ToBoolean() {
 				return valueTrue
 			}
@@ -784,7 +784,7 @@ func (r *Runtime) arrayproto_forEach(call FunctionCall) Value {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); val != nil {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
+			fc.Arguments[1] = intToValue(k)
 			callbackFn(fc)
 		}
 	}
@@ -807,7 +807,7 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 				idx := valueInt(k)
 				if val := o.self.getIdx(idx, nil); val != nil {
 					fc.Arguments[0] = val
-					fc.Arguments[1] = idx
+					fc.Arguments[1] = intToValue(k)
 					values[k] = callbackFn(fc)
 				}
 			}
@@ -819,7 +819,7 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); val != nil {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
+			fc.Arguments[1] = intToValue(k)
 			createDataPropertyOrThrow(a, idx, callbackFn(fc))
 		}
 	}
@@ -843,7 +843,7 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 					idx := valueInt(k)
 					if val := o.self.getIdx(idx, nil); val != nil {
 						fc.Arguments[0] = val
-						fc.Arguments[1] = idx
+						fc.Arguments[1] = intToValue(k)
 						if callbackFn(fc).ToBoolean() {
 							values = append(values, val)
 						}
@@ -859,7 +859,7 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 			idx := valueInt(k)
 			if val := o.self.getIdx(idx, nil); val != nil {
 				fc.Arguments[0] = val
-				fc.Arguments[1] = idx
+				fc.Arguments[1] = intToValue(k)
 				if callbackFn(fc).ToBoolean() {
 					createDataPropertyOrThrow(a, intToValue(to), val)
 					to++
@@ -906,7 +906,7 @@ func (r *Runtime) arrayproto_reduce(call FunctionCall) Value {
 			idx := valueInt(k)
 			if val := o.self.getIdx(idx, nil); val != nil {
 				fc.Arguments[1] = val
-				fc.Arguments[2] = idx
+				fc.Arguments[2] = intToValue(k)
 				fc.Arguments[0] = callbackFn(fc)
 			}
 		}
@@ -950,7 +950,7 @@ func (r *Runtime) arrayproto_reduceRight(call FunctionCall) Value {
 			idx := valueInt(k)
 			if val := o.self.getIdx(idx, nil); val != nil {
 				fc.Arguments[1] = val
-				fc.Arguments[2] = idx
+				fc.Arguments[2] = intToValue(k)
 				fc.Arguments[0] = callbackFn(fc)
 			}
 		}
@@ -1135,7 +1135,7 @@ func (r *Runtime) arrayproto_find(call FunctionCall) Value {
 	for k := int64(0); k < l; k++ {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, intToValue(k)
 		if predicate(fc).ToBoolean() {
 			return kValue
 		}
@@ -1155,9 +1155,9 @@ func (r *Runtime) arrayproto_findIndex(call FunctionCall) Value {
 	for k := int64(0); k < l; k++ {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, intToValue(k)
 		if predicate(fc).ToBoolean() {
-			return idx
+			return intToValue(k)
 		}
 	}
 
@@ -1175,7 +1175,7 @@ func (r *Runtime) arrayproto_findLast(call FunctionCall) Value {
 	for k := int64(l - 1); k >= 0; k-- {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, intToValue(k)
 		if predicate(fc).ToBoolean() {
 			return kValue
 		}
@@ -1195,9 +1195,9 @@ func (r *Runtime) arrayproto_findLastIndex(call FunctionCall) Value {
 	for k := int64(l - 1); k >= 0; k-- {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, intToValue(k)
 		if predicate(fc).ToBoolean() {
-			return idx
+			return intToValue(k)
 		}
 	}
 
