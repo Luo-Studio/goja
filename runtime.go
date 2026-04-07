@@ -205,6 +205,9 @@ type Runtime struct {
 	// Stack for tracking objects currently being converted to string
 	// to detect and handle circular references
 	toStringStack []*Object
+
+	resourceLimits ResourceLimits
+	allocCount     int64
 }
 
 type StackFrame struct {
@@ -337,6 +340,44 @@ func (e *InterruptedError) Unwrap() error {
 
 type StackOverflowError struct {
 	baseUncatchableException
+}
+
+// ResourceLimitError is thrown when a configured resource limit is exceeded.
+// It is uncatchable from JavaScript, similar to StackOverflowError.
+type ResourceLimitError struct {
+	baseUncatchableException
+	Message string
+}
+
+func (e *ResourceLimitError) Error() string {
+	var b bytes.Buffer
+	b.WriteString("ResourceLimitError: ")
+	b.WriteString(e.Message)
+	e.writeShortStack(&b)
+	return b.String()
+}
+
+func (e *ResourceLimitError) String() string {
+	var b bytes.Buffer
+	b.WriteString("ResourceLimitError: ")
+	b.WriteString(e.Message)
+	b.WriteByte('\n')
+	e.writeFullStack(&b)
+	return b.String()
+}
+
+// ResourceLimits configures runtime resource limits to prevent runaway scripts
+// from consuming unbounded memory. Zero values mean no limit.
+type ResourceLimits struct {
+	// MaxAllocations is the total number of object/array/function allocations allowed.
+	// When exceeded, a *ResourceLimitError is thrown (uncatchable from JS).
+	MaxAllocations int64
+	// MaxStringLength is the maximum allowed length of a single string in characters.
+	MaxStringLength int
+	// MaxArrayLength is the maximum allowed number of elements in an array.
+	MaxArrayLength int
+	// MaxStackSize is the maximum value stack depth (number of local variables and temporaries).
+	MaxStackSize int
 }
 
 func (e *InterruptedError) Value() interface{} {
@@ -510,11 +551,13 @@ func newGuardedObj(proto *Object, class string) *guardedObject {
 }
 
 func (r *Runtime) newBaseObject(proto *Object, class string) (o *baseObject) {
+	r.trackAlloc()
 	v := &Object{runtime: r}
 	return newBaseObjectObj(v, proto, class)
 }
 
 func (r *Runtime) newGuardedObject(proto *Object, class string) (o *guardedObject) {
+	r.trackAlloc()
 	v := &Object{runtime: r}
 	o = newGuardedObj(proto, class)
 	v.self = o
@@ -2473,6 +2516,53 @@ func (r *Runtime) SetParserOptions(opts ...parser.Option) {
 // from the vm goroutine or when the vm is not running.
 func (r *Runtime) SetMaxCallStackSize(size int) {
 	r.vm.maxCallStackSize = size
+}
+
+// SetResourceLimits configures resource limits for the runtime to prevent runaway scripts from
+// consuming unbounded memory. Zero values mean no limit. When a limit is exceeded, a *ResourceLimitError
+// is thrown which is uncatchable from JavaScript (similar to StackOverflowError).
+// This method (as the rest of the Set* methods) is not safe for concurrent use and may only be called
+// from the vm goroutine or when the vm is not running.
+func (r *Runtime) SetResourceLimits(limits ResourceLimits) {
+	r.resourceLimits = limits
+}
+
+// ResetAllocCount resets the allocation counter to zero. This can be called between RunProgram calls
+// to allow a fresh allocation budget for each execution.
+func (r *Runtime) ResetAllocCount() {
+	r.allocCount = 0
+}
+
+// AllocCount returns the current allocation counter value.
+func (r *Runtime) AllocCount() int64 {
+	return r.allocCount
+}
+
+func (r *Runtime) trackAlloc() {
+	if r.resourceLimits.MaxAllocations > 0 {
+		r.allocCount++
+		if r.allocCount > r.resourceLimits.MaxAllocations {
+			panic(r.newResourceLimitError("allocation limit exceeded"))
+		}
+	}
+}
+
+func (r *Runtime) checkStringLength(length int) {
+	if r.resourceLimits.MaxStringLength > 0 && length > r.resourceLimits.MaxStringLength {
+		panic(r.newResourceLimitError("string length limit exceeded"))
+	}
+}
+
+func (r *Runtime) checkArrayLength(length int64) {
+	if r.resourceLimits.MaxArrayLength > 0 && length > int64(r.resourceLimits.MaxArrayLength) {
+		panic(r.newResourceLimitError("array length limit exceeded"))
+	}
+}
+
+func (r *Runtime) newResourceLimitError(msg string) *ResourceLimitError {
+	ex := &ResourceLimitError{Message: msg}
+	ex.stack = r.vm.captureStack(nil, 0)
+	return ex
 }
 
 // New is an equivalent of the 'new' operator allowing to call it directly from Go.

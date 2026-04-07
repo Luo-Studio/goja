@@ -7,6 +7,7 @@ import (
 )
 
 func (r *Runtime) newArray(prototype *Object) (a *arrayObject) {
+	r.trackAlloc()
 	v := &Object{runtime: r}
 
 	a = &arrayObject{}
@@ -84,6 +85,7 @@ func (r *Runtime) newArrayValues(values []Value) *Object {
 }
 
 func (r *Runtime) newArrayLength(l int64) *Object {
+	r.checkArrayLength(l)
 	return setArrayLength(r.newArrayObject(), l).val
 }
 
@@ -91,6 +93,7 @@ func (r *Runtime) builtin_newArray(args []Value, proto *Object) *Object {
 	l := len(args)
 	if l == 1 {
 		if al, ok := args[0].(valueInt); ok {
+			r.checkArrayLength(int64(al))
 			return setArrayLength(r.newArray(proto), int64(al)).val
 		} else if f, ok := args[0].(valueFloat); ok {
 			al := int64(f)

@@ -472,6 +472,12 @@ func (s *valueStack) expand(idx int) {
 	}
 }
 
+func (vm *vm) checkStackSize() {
+	if limit := vm.r.resourceLimits.MaxStackSize; limit > 0 && len(vm.stack) > limit {
+		panic(vm.r.newResourceLimitError("value stack size limit exceeded"))
+	}
+}
+
 func stashObjHas(obj *Object, name unistring.String) bool {
 	if obj.self.hasPropertyStr(name) {
 		if unscopables, ok := obj.self.getSym(SymUnscopables, nil).(*Object); ok {
@@ -1298,6 +1304,9 @@ func (_add) exec(vm *vm) {
 		}
 		if !isRightString {
 			rightString = right.toString()
+		}
+		if vm.r.resourceLimits.MaxStringLength > 0 {
+			vm.r.checkStringLength(leftString.Length() + rightString.Length())
 		}
 		ret = leftString.Concat(rightString)
 	} else {
@@ -2776,6 +2785,7 @@ func (vm *vm) allocPlainObject() *plainObject {
 }
 
 func (n newObjectHint) exec(vm *vm) {
+	vm.r.trackAlloc()
 	hint := int(n)
 	combined := vm.allocPlainObject()
 	combined.obj.runtime = vm.r
@@ -3847,6 +3857,7 @@ func (e *enterFunc) exec(vm *vm) {
 		}
 	}
 	vm.stack.expand(sp + ss - 1)
+	vm.checkStackSize()
 	if ea > 0 {
 		vv := vm.stack[sp : vm.sp+ea]
 		for i := range vv {
@@ -3989,6 +4000,7 @@ func (e *enterFuncStashless) exec(vm *vm) {
 	if d > 0 {
 		ss := sp + int(e.stackSize) + d
 		vm.stack.expand(ss)
+		vm.checkStackSize()
 		vv := vm.stack[sp : sp+d]
 		for i := range vv {
 			vv[i] = _undefined
@@ -4003,6 +4015,7 @@ func (e *enterFuncStashless) exec(vm *vm) {
 		if e.stackSize > 0 {
 			ss := sp + int(e.stackSize)
 			vm.stack.expand(ss)
+			vm.checkStackSize()
 			vv := vm.stack[sp:ss]
 			for i := range vv {
 				vv[i] = nil
@@ -5353,6 +5366,9 @@ func (n concatStrings) exec(vm *vm) {
 		}
 	}
 
+	if vm.r.resourceLimits.MaxStringLength > 0 {
+		vm.r.checkStringLength(length)
+	}
 	vm.sp -= int(n) - 1
 	if allAscii {
 		var buf strings.Builder
